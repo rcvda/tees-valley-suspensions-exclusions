@@ -18,5 +18,10 @@
     "schools",
     "education",
     "open data"
+  ],
+  "communities": [
+    {
+      "identifier": "rcvda"
+    }
   ]
 }
