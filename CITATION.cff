@@ -1,4 +1,5 @@
 cff-version: 1.2.0
+doi: 10.5281/zenodo.25157050
 message: "If you use this dataset, please cite it as below."
 title: "Tees Valley Suspensions & Exclusions - a living dataset"
 abstract: "The figures and boundaries behind RCVDA's suspensions & exclusions dashboard for the five Tees Valley local authorities: suspension and permanent-exclusion rates, the share of pupils suspended at least once, reasons, and breakdowns by phase, sex, free school meals and SEN, with days of learning lost (DfE Suspensions and permanent exclusions in England), with GSS-keyed Local Authority District boundaries."

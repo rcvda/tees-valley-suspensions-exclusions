@@ -1,5 +1,7 @@
 # Tees Valley Suspensions & Exclusions — a living dataset
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25157050.svg)](https://doi.org/10.5281/zenodo.25157050)
+
 The figures and boundaries behind RCVDA's **suspensions & exclusions** dashboard for the five Tees
 Valley local authorities (Darlington, Hartlepool, Middlesbrough, Redcar & Cleveland, Stockton-on-Tees):
 suspension and permanent-exclusion rates, the share of pupils suspended at least once, reasons,
