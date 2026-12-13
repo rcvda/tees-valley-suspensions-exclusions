@@ -13,12 +13,17 @@ plugin as a fallback.
 
 ## Files
 
-- `data/suspensions-exclusions-data.json` — the dashboard payload: `meta`, `headline` (latest-year
-  rates and counts by borough with England / North East references and the national rank), `by_year`
-  (suspension-rate trend), `by_phase`, `reasons` (three families), `characteristics` (sex, FSM, SEN)
-  and `days` (learning lost). GSS codes for each borough are in `meta.gss`.
+- `data/suspensions-exclusions-data.json` — the **year-aware** dashboard payload. `meta` carries the
+  full `years` array (2006/07 onward) and `latest_index`; every panel is indexed by year and carries
+  **both counts and rates** for the five boroughs, the North East region and England — `headline`
+  (suspension / permanent-exclusion / one-plus, each as `rate` + `num` + `den`), `rank`, `phase`,
+  `reasons` (three families, with a per-year single/multiple-reason `basis` flag for the 2019/20
+  methodology break), `characteristics` (sex, FSM, SEN) and `days` (learning lost, from 2013/14). GSS
+  codes for each borough are in `meta.gss`.
 - `data/geo/tv-boroughs.geojson` — the five Local Authority District boundaries, keyed on the ONS GSS
   code (`LAD26CD`) so the choropleth joins by code, not by name.
+- `build.py` — the reproducible builder: reads the DfE release from the canonical RCVDA Data store and
+  writes `data/suspensions-exclusions-data.json`. The raw DfE CSVs (one ~140 MB) stay out of this repo.
 
 ## Provenance
 
@@ -30,9 +35,13 @@ suspended at least once. Boundaries are ONS Local Authority Districts (GSS-keyed
 
 ## How it updates
 
-Each new DfE suspensions/exclusions release is folded into `data/suspensions-exclusions-data.json`
-(there is no weekly runner — these are periodic official releases). jsDelivr caches `main` for up to
-~12h, so the dashboard picks up a change within half a day of a push.
+These are periodic official releases, not a weekly feed. The DfE *Suspensions and permanent
+exclusions in England* release restates the whole back-series (2006/07 → latest) in every annual
+edition, so the latest full-year release alone holds the entire time series — there is no need to
+stitch editions together. On a new release, point `build.py` at the new release's `data/` folder and
+re-run it (`python3 build.py --release-dir /path/to/<new release>/data`), then commit the regenerated
+JSON. jsDelivr caches `main` for up to ~12h, so the dashboard picks up a change within half a day of a
+push (purge the file to force it sooner).
 
 ## Licensing
 
