@@ -43,6 +43,41 @@ PHASE_SRC = {"primary": "State-funded primary",
              "special": "Special"}
 PHASE_ORDER = ["primary", "secondary", "special"]
 
+# ---------------------------------------------------------------------------
+# COST MODEL (provisional). The cost of permanent exclusion, in three layers:
+#   (A) annual AP system cost  — EXACT money, from each LA's 2024/25 Section 251
+#       outturn (the PRU/AP-setting column), decomposed into local-AP vs
+#       independent/out-of-area vs hospital, plus recouped base place funding
+#       for the three academised boroughs;
+#   (B) forward education commitment — remaining statutory pupil-years committed
+#       by this year's permanent exclusions x place cost (computed live below);
+#   (C) lifetime societal cost — this year's / the 19-year cohort x IPPR national
+#       per-pupil estimate (a RANGE; computed live below).
+#
+# The s251 decomposition, the GIAS AP-provision facts and the unit-cost/IPPR
+# parameters are embedded here with provenance; the exclusion counts, forward
+# pupil-years, AP enrolment and lifetime totals are derived from the live DfE
+# data in Pass 6. INDEPENDENT/OUT-OF-AREA placement COUNTS are PROVISIONAL,
+# estimated from spend / a unit-cost band, pending FOI to Middlesbrough,
+# Stockton and Darlington (requested Dec 2026). See build README / SOURCE.
+COST_YEAR = "202425"
+BASE_PLACE = 10000                    # DfE statutory AP base place value (per place, per year)
+INDEP_UNIT = {"low": 50000, "central": 35000, "high": 25000}  # £/placement band (low count<-high £)
+IPPR = {"low": 170000, "high": 370000}                        # IPPR lifetime cost per excluded pupil
+# s251 2024/25 PRU/AP-setting lines (GBP), decomposed. type: maintained PRU vs AP academy.
+COST_AP = {
+    "DAR": {"type": "maintained", "school": "Rise Carr College", "roll": 67,
+            "place": 480049, "topup": 577133, "indep": 695538, "hosp": 231762, "other": 11391},
+    "HAR": {"type": "maintained", "school": "The Horizon School", "roll": 91,
+            "place": 400000, "topup": 896526, "indep": 0, "hosp": 0, "other": 24433},
+    "MID": {"type": "academy", "school": "River Tees Academy (3 sites)", "roll": 166,
+            "place": 0, "topup": 1997707, "indep": 8111145, "hosp": 0, "other": 287321},
+    "RED": {"type": "academy", "school": "Archway Academy", "roll": 75,
+            "place": 0, "topup": 903929, "indep": 0, "hosp": 0, "other": 5404},
+    "STO": {"type": "academy", "school": "Bishopton PRU (AP academy)", "roll": 63,
+            "place": 0, "topup": 781592, "indep": 1896015, "hosp": 165000, "other": 3852},
+}
+
 # Reason families (DfE up-to-17 reasons grouped into three).
 FAM = {
     "Disruptive behaviour": ["persistent_disruptive"],
@@ -117,6 +152,7 @@ def main():
     f_rmul = rel / "exc_multiple_reasons.csv"
     f_rsng = rel / "exc_single_reason_to1920.csv"
     f_days = rel / "exc_av_days_missed_susp.csv"
+    f_termly = rel / "exc_termly_by_geography.csv"
 
     # ---- Pass 1: headline + phase + the year spine, from exc_nat_region_la ----
     years_set = set()
@@ -136,6 +172,8 @@ def main():
     phase = {"order": PHASE_ORDER}
     for a in AREAS:
         phase[a] = {p: {"rate": [None] * N, "num": [None] * N, "den": [None] * N} for p in PHASE_ORDER}
+    schools = {a: {"Total": [None] * N, "primary": [None] * N,
+                   "secondary": [None] * N, "special": [None] * N} for a in AREAS}
     # rank of each borough's suspension rate among all LAs, per year
     rank = {a: [None] * N for a in BOR}
     la_n = [None] * N
@@ -165,6 +203,7 @@ def main():
             headline["one_plus"]["rate"][a][i] = rnd(num(row["one_plus_susp_rate"]))
             headline["one_plus"]["num"][a][i] = ipart(num(row["one_plus_susp"]))
             headline["one_plus"]["den"][a][i] = ipart(num(row["headcount"]))
+            schools[a]["Total"][i] = ipart(num(row["num_schools"]))
         else:
             pk = {"State-funded primary": "primary",
                   "State-funded secondary": "secondary",
@@ -173,6 +212,7 @@ def main():
                 phase[a][pk]["rate"][i] = rnd(num(row["susp_rate"]))
                 phase[a][pk]["num"][i] = ipart(num(row["suspension"]))
                 phase[a][pk]["den"][i] = ipart(num(row["headcount"]))
+                schools[a][pk][i] = ipart(num(row["num_schools"]))
 
     for tp, i in yidx.items():
         rows = la_rates[tp]
@@ -196,7 +236,8 @@ def main():
     for grp, spec in CH.items():
         chars[grp] = {"labels": spec["labels"]}
         for a in AREAS:
-            chars[grp][a] = {lab: {"rate": [None] * N, "num": [None] * N, "den": [None] * N}
+            chars[grp][a] = {lab: {"rate": [None] * N, "num": [None] * N, "den": [None] * N,
+                                   "perm_rate": [None] * N, "perm_num": [None] * N}
                              for lab in spec["labels"]}
     key_to = {}
     for grp, spec in CH.items():
@@ -222,6 +263,8 @@ def main():
         cell["rate"][i] = rnd(num(row["susp_rate"]))
         cell["num"][i] = ipart(num(row["suspension"]))
         cell["den"][i] = ipart(num(row["headcount"]))
+        cell["perm_rate"][i] = rnd(num(row["perm_excl_rate"]), 2)
+        cell["perm_num"][i] = ipart(num(row["perm_excl"]))
 
     # ---- Pass 3: reasons (3 families), Total phase; two eras + basis flag ----
     reasons = {"families": FAM_ORDER, "basis": [None] * N}
@@ -279,6 +322,137 @@ def main():
         days[a]["total_days"][i] = ipart(num(row["number_days_susp"]))
         days[a]["pupils"][i] = ipart(num(row["one_plus_susp"]))
 
+    # ---- Pass 5: termly (within-year) — Autumn/Spring/Summer, from exc_termly_by_geography ----
+    TERMS = ["Autumn term", "Spring term", "Summer term"]
+    t_years_set = set()
+    if f_termly.exists():
+        for row in read(f_termly):
+            if row["education_phase"] == "Total" and area_of(row) and row["time_identifier"] in TERMS:
+                t_years_set.add(row["time_period"])
+    t_years_tp = sorted(t_years_set)
+    t_years = [yr_label(tp) for tp in t_years_tp]
+    tyidx = {tp: i for i, tp in enumerate(t_years_tp)}
+    TN = len(t_years)
+    termly = {"years": t_years, "terms": TERMS}
+    for a in AREAS:
+        termly[a] = {t: {"susp_rate": [None] * TN, "susp_num": [None] * TN, "den": [None] * TN,
+                         "perm_rate": [None] * TN, "perm_num": [None] * TN,
+                         "one_plus_rate": [None] * TN, "one_plus_num": [None] * TN} for t in TERMS}
+    if f_termly.exists():
+        for row in read(f_termly):
+            if row["education_phase"] != "Total":
+                continue
+            t = row["time_identifier"]
+            tp = row["time_period"]
+            if t not in TERMS or tp not in tyidx:
+                continue
+            a = area_of(row)
+            if a is None:
+                continue
+            i = tyidx[tp]
+            c = termly[a][t]
+            c["susp_rate"][i] = rnd(num(row["susp_rate"]))
+            c["susp_num"][i] = ipart(num(row["suspension"]))
+            c["den"][i] = ipart(num(row["headcount"]))
+            c["perm_rate"][i] = rnd(num(row["perm_excl_rate"]), 2)
+            c["perm_num"][i] = ipart(num(row["perm_excl"]))
+            c["one_plus_rate"][i] = rnd(num(row["one_plus_susp_rate"]))
+            c["one_plus_num"][i] = ipart(num(row["one_plus_susp"]))
+
+    # ---- Pass 6: cost of permanent exclusion (provisional) ----
+    ci = yidx.get(COST_YEAR, N - 1)
+    # AP enrolment (headcount) per borough, from exc_ap_nat_reg_la (AP-settings view)
+    ap_enrol = {b: None for b in BOR}
+    f_ap = rel / "exc_ap_nat_reg_la.csv"
+    if f_ap.exists():
+        for row in read(f_ap):
+            if (row["time_period"] == COST_YEAR and row["geographic_level"] == "Local authority"
+                    and row["education_phase"] == "Alternative Provision"):
+                a = area_of({"geographic_level": "Local authority", "new_la_code": row["new_la_code"]})
+                if a in BOR:
+                    ap_enrol[a] = ipart(num(row["headcount"]))
+    # forward statutory pupil-years committed by COST_YEAR permanent exclusions
+    def _yrN(ch):
+        ch = ch.lower()
+        if "below" in ch:
+            return 1
+        if "above" in ch or "unclassified" in ch:
+            return None
+        import re as _re
+        m = _re.search(r"(\d+)", ch)
+        return int(m.group(1)) if m else None
+    pupil_years = {b: 0.0 for b in BOR}
+    for row in read(f_char):
+        if (row["time_period"] != COST_YEAR or row["education_phase"] != "Total"
+                or row["characteristic_group"] != "Year group"):
+            continue
+        a = area_of(row)
+        if a not in BOR:
+            continue
+        nN = _yrN(row["characteristic"])
+        v = num(row["perm_excl"])
+        if nN is not None and v is not None:
+            pupil_years[a] += v * max(0, 11 - nN)
+
+    def _ippr(n):
+        return None if n is None else {"low": int(round(n)) * IPPR["low"], "high": int(round(n)) * IPPR["high"]}
+
+    cost = {
+        "meta": {
+            "year": yr_label(COST_YEAR), "provisional": True,
+            "base_place": BASE_PLACE, "indep_unit": INDEP_UNIT, "ippr": IPPR,
+            "foi": {"authorities": ["Middlesbrough", "Stockton-on-Tees", "Darlington"],
+                    "requested": "December 2026",
+                    "what": "independent / out-of-area AP placement counts (s251 lines 1.2.3 / 1.2.7)"},
+            "sources": [
+                "DfE Section 251 outturn 2024/25 (PRU/AP-setting column)",
+                "DfE Get Information About Schools (GIAS), establishment register",
+                "DfE AP census (AP enrolment) via Suspensions & permanent exclusions release",
+                "IPPR, Making the Difference (2017) — lifetime cost per permanently excluded pupil",
+            ],
+        },
+        "ap": {}, "annual": {}, "indep_est": {}, "excl": {}, "cumulative": {},
+    }
+    agg = {k: 0 for k in ("local", "indep", "hosp", "other", "base", "total",
+                          "perm", "pyears", "cum_perm")}
+    for b in BOR:
+        s = COST_AP[b]
+        enrol = ap_enrol[b] or 0
+        local = s["place"] + s["topup"]
+        base = enrol * BASE_PLACE if s["type"] == "academy" else 0
+        total = local + s["indep"] + s["hosp"] + s["other"] + base
+        per_place = round((local + base) / enrol) if enrol else None
+        cost["ap"][b] = {"type": s["type"], "school": s["school"], "roll": s["roll"], "enrol": enrol}
+        cost["annual"][b] = {"local": local, "indep": s["indep"], "hosp": s["hosp"],
+                             "other": s["other"], "base": base, "total": total,
+                             "per_place_local": per_place}
+        if s["indep"] > 0:
+            cost["indep_est"][b] = {"spend": s["indep"],
+                                    "low": round(s["indep"] / INDEP_UNIT["low"]),
+                                    "central": round(s["indep"] / INDEP_UNIT["central"]),
+                                    "high": round(s["indep"] / INDEP_UNIT["high"])}
+        perm = headline["perm"]["num"][b][ci]
+        py = round(pupil_years[b])
+        cum_perm = sum(v for v in headline["perm"]["num"][b] if v is not None)
+        cost["excl"][b] = {
+            "perm": perm, "pupil_years": py,
+            "fwd_base": py * BASE_PLACE, "fwd_allin": py * (BASE_PLACE + 12000),
+            "lifetime": _ippr(perm),
+        }
+        cost["cumulative"][b] = {"perm": cum_perm, "lifetime": _ippr(cum_perm)}
+        agg["local"] += local; agg["indep"] += s["indep"]; agg["hosp"] += s["hosp"]
+        agg["other"] += s["other"]; agg["base"] += base; agg["total"] += total
+        agg["perm"] += (perm or 0); agg["pyears"] += py; agg["cum_perm"] += cum_perm
+    cost["annual"]["TV"] = {"local": agg["local"], "indep": agg["indep"], "hosp": agg["hosp"],
+                            "other": agg["other"], "base": agg["base"], "total": agg["total"],
+                            "per_place_local": None}
+    cost["excl"]["TV"] = {"perm": agg["perm"], "pupil_years": agg["pyears"],
+                          "fwd_base": agg["pyears"] * BASE_PLACE,
+                          "fwd_allin": agg["pyears"] * (BASE_PLACE + 12000),
+                          "lifetime": _ippr(agg["perm"])}
+    cost["cumulative"]["TV"] = {"perm": agg["cum_perm"], "lifetime": _ippr(agg["cum_perm"]),
+                                "years": years[0] + "–" + years[N - 1]}
+
     latest = N - 1
     out = {
         "meta": {
@@ -297,9 +471,12 @@ def main():
         "headline": headline,
         "rank": {"pos": rank, "la_n": la_n},
         "phase": phase,
+        "schools": schools,
         "reasons": reasons,
         "characteristics": chars,
         "days": days,
+        "termly": termly,
+        "cost": cost,
     }
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
