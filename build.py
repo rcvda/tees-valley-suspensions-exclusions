@@ -271,7 +271,10 @@ def main():
     for a in AREAS:
         reasons[a] = {"pct": {f: [None] * N for f in FAM_ORDER},
                       "num": {f: [None] * N for f in FAM_ORDER},
-                      "all": [None] * N}
+                      "all": [None] * N,
+                      "perm_pct": {f: [None] * N for f in FAM_ORDER},
+                      "perm_num": {f: [None] * N for f in FAM_ORDER},
+                      "perm_all": [None] * N}
 
     def ingest_reasons(path, basis):
         for row in read(path):
@@ -282,22 +285,24 @@ def main():
             if a is None:
                 continue
             i = yidx[tp]
-            allc = num(row.get("susp_all"))
             reasons["basis"][i] = basis
-            if not allc:
-                continue
-            reasons[a]["all"][i] = ipart(allc)
-            for fam in FAM_ORDER:
-                tot = 0.0
-                ok = False
-                for k in FAM[fam]:
-                    v = num(row.get("susp_" + k))
-                    if v is not None:
-                        tot += v
-                        ok = True
-                if ok:
-                    reasons[a]["num"][fam][i] = ipart(tot)
-                    reasons[a]["pct"][fam][i] = rnd(tot / allc * 100)
+            for pfx, akey, nkey, pkey in (("susp_", "all", "num", "pct"),
+                                          ("perm_", "perm_all", "perm_num", "perm_pct")):
+                allc = num(row.get(pfx + "all"))
+                if not allc:
+                    continue
+                reasons[a][akey][i] = ipart(allc)
+                for fam in FAM_ORDER:
+                    tot = 0.0
+                    ok = False
+                    for k in FAM[fam]:
+                        v = num(row.get(pfx + k))
+                        if v is not None:
+                            tot += v
+                            ok = True
+                    if ok:
+                        reasons[a][nkey][fam][i] = ipart(tot)
+                        reasons[a][pkey][fam][i] = rnd(tot / allc * 100)
 
     if f_rsng.exists():
         ingest_reasons(f_rsng, "single")     # to 2019/20 — one reason per suspension
